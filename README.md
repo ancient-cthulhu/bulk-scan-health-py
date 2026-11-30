@@ -1,21 +1,24 @@
 # Veracode Scan Health
 
-Checks the health of Veracode SAST scans: across a whole tenant, for one application, or for one scan. Python port of [veracode/scan_health](https://github.com/veracode/scan_health) (Go v2.47) with all 31 checks.
+Python implementation of Veracode's [`scan_health`](https://github.com/veracode/scan_health) (Go v2.47), including all 31 health checks.
 
-Not an official Veracode product.
+Analyzes scan health across an entire tenant, a specific application, or an individual scan.
 
-## Install
+**This is not an official Veracode product.**
 
-Python 3.11+.
+## Requirements
+
+- Python 3.11+
+- Veracode API credentials with Reviewer or Security Lead permissions (Results API access for API users).
 
 ```bash
 pip install veracode-api-signing requests openpyxl
-pip install defusedxml        # optional, hardened XML parsing
+pip install defusedxml  # Optional: hardened XML parsing
 ```
 
-## Authenticate
+## Authentication
 
-Standard Veracode HMAC credentials, in `~/.veracode/credentials`:
+Use `~/.veracode/credentials`:
 
 ```ini
 [default]
@@ -23,174 +26,225 @@ veracode_api_key_id = YOUR_API_KEY_ID
 veracode_api_key_secret = YOUR_API_KEY_SECRET
 ```
 
-or as `VERACODE_API_KEY_ID` / `VERACODE_API_KEY_SECRET`. Role: Reviewer or Security Lead (Results API for API users).
+Alternatively, set `VERACODE_API_KEY_ID` and `VERACODE_API_KEY_SECRET`.
 
-## Run
+## Usage
 
-**Tenant (bulk)**
+### Tenant-wide scans
 
 ```bash
-python scan_health.py --dry-run                          # list profiles, estimate runtime
-python scan_health.py                                    # all profiles
+python scan_health.py --dry-run
+python scan_health.py
 python scan_health.py --include-sandboxes --region eu
 python scan_health.py --app-name-filter "^Pay" --max-apps 10
 ```
 
-Writes `scan_health.xlsx`, `tenant_report.html`, module/file CSVs and a checkpoint to a run folder. An interrupted run resumes when you rerun the same command (within 72 hours; `--restart` starts fresh). Run weekly for trends.
+Analyzes application profiles across the tenant. Produces Excel/CSV/JSON reports, HTML dashboards, snapshots, and checkpoints. Interrupted runs can resume within 72 hours; use `--restart` to start over.
 
-**One application**
+### Application scans
 
 ```bash
-python scan_health.py --app "Payments API"               # latest 10 policy scans
-python scan_health.py --app "<platform link to the app or a sandbox>"
+python scan_health.py --app "Payments API"
 python scan_health.py --app-id <app_id> --history 25
 python scan_health.py --app "Payments API" --sandbox "feature-x"
 ```
 
-**One scan**
+Supports application names, IDs, platform links, and sandboxes.
+
+### Individual scans
 
 ```bash
-python scan_health.py --scan "<platform link to the scan>"   # --sast is an alias
-python scan_health.py --scan <build_id>                       # build ID
-python scan_health.py --scan <build_id> --history 0           # no trend
+python scan_health.py --scan "<Veracode scan URL>"
+python scan_health.py --scan <build_id>
+python scan_health.py --scan <build_id> --history 0
 ```
 
-**Links.** Copy the link from the Veracode Platform address bar. Either form works:
+`--sast` is an alias for `--scan`.
 
-```
-https://analysiscenter.veracode.com/auth/index.jsp#<Page>:<account_id>:<app_id>:...
-https://analysiscenter.veracode.com/?loc=<Page>:<account_id>:<app_id>:...
-```
+Application and scan URLs can be copied from the Veracode Platform. Both `#` and `?loc=` URL formats are supported. Commercial and EU regions are supported; FedRAMP is not.
 
-- `--app`: the application page (`HomeAppProfile`), a sandbox (`SandboxView`), or any scan page.
-- `--scan`: a scan page (Triage Flaws, Review Modules, Static Overview, source files, result summary, detailed report, SCA) or a sandbox (its latest scan).
-- `.com` is the commercial region and `.eu` is EU. FedRAMP is not supported.
-- Quote links in the shell. The trend uses earlier scans in the same policy or sandbox.
+## Reports and output
 
-App and scan runs write `report.html` and `report.json`. `report.json` field names and values stay stable across versions (schema 1.0); `owner_role` on actions is kept but always empty. The HTML report is one self-contained file (offline, light and dark) with verdicts, a ranked action plan, changes since the previous scan, all checks, duration and findings trends. It has a **Save as PDF** button (A4, via the browser's print dialog, also Ctrl+P). The PDF is a summary: every section, with narrow tables sized for the page; longer parts (changes and checks, scan time, findings, modules) start on a new page. Every full table on screen has a **Copy table** button that pastes as a table into Excel, Sheets, Word or an email. Every trend is compared within one scope, shown in the header: the app's policy scans, one sandbox, or nothing for a single scan.
+Default output directory:
 
-**Large applications:** each analysed build costs one `detailedreport.do`, which Veracode can take minutes to produce for very large apps. If a detailed report fails (including Veracode answering "No report available." for a published build, seen after about 5 minutes on very large apps), the build falls back to `summaryreport.do` (timing, size, policy, flaw counts; checks marked not run). If one is slow (over 2 minutes) or fails, older builds use the summary report automatically. Failures print their reason on the console. `--history-mode light` does the same from the start.
-
-Bad links are rejected before any API call, with the reason. While the app or scan is being resolved, a 401/403 or an unreachable API stops in seconds instead of retrying. These exit with code `2` and write nothing.
-
-## Output folders
-
-```
-scan_health_output/                (--out-dir)
-  tenant/<region>/<date_time>/     bulk runs
-  apps/<app>_<id>/<date_time>/     --app  (scan_<build>_<date_time>/ for --scan)
-  history/                         keep: snapshots and per-app history (trends)
-  cache/                           safe to delete: raw API responses
+```text
+scan_health_output/
+├── tenant/<region>/<timestamp>/
+├── apps/<app>_<id>/<timestamp>/
+├── history/
+└── cache/
 ```
 
-`history/` and `cache/` contain file names and flaw data; on Linux and macOS they are restricted to your user. `--no-cache` disables the cache. Explicit `--output`, `--report-dir`, `--cache-dir` and `--snapshot-dir` are used as given.
+Application and scan runs produce:
 
-**Exit codes:** `0` ok, `1` auth or fatal API error, `2` usage error or unresolved app/scan, `3` report write failed, `130` interrupted. A partial report is written on `1` and `130`.
+- `report.html`: Self-contained interactive report with verdicts, ranked recommendations, scan trends, findings, and check results.
+- `report.json`: Stable schema 1.0 output.
+- PDF: Available through the HTML report's browser print function.
+- Tables: Can be copied directly into Excel, Sheets, Word, or email.
 
-## Rate limiting
+Tenant runs produce:
 
-Veracode limits per IP: 80/min for `detailedreport.do` and other results XML APIs, 250/min for other XML APIs, 500/min for REST. Each class is paced separately at `--rate-budget` percent (default 70). A policy profile costs about 4 calls, so the default runs about 56 profiles/min. `--parallel` only hides slow responses; it does not raise the rate. Every retry (timeout, 5xx, 401) is sent with a fresh HMAC signature.
+- **Excel:** Executive Dashboard, App Heatmap, Issue Heatmap, Scan Health Summary, Recommendations, Tenant Aggregation, Tenant Overview, and Trends.
+- **CSV/JSON:** Equivalent structured report data.
+- **HTML dashboard:** Health findings, fix lists, heatmaps, team/business-unit grouping, and trends.
+- **Snapshots:** Used for historical tenant comparisons.
 
-## Options (bulk)
+History and cache files contain application and flaw data. On Linux/macOS, they are restricted to the current user. Use `--no-cache` to disable caching.
+
+## Rate limiting and reliability
+
+Veracode API limits are paced independently by endpoint class:
+
+| API category | Limit per IP |
+|---|---:|
+| Detailed report and other Results XML APIs | 80/min |
+| Other XML APIs | 250/min |
+| REST APIs | 500/min |
+
+The default `--rate-budget 70` uses 70% of each limit. A policy profile requires approximately four API calls, resulting in roughly 56 profiles per minute.
+
+`--parallel` improves throughput by hiding slow responses; it does not increase API limits. Retries use fresh HMAC signatures.
+
+For large applications, detailed reports can take several minutes. Failed or slow reports fall back to `summaryreport.do`, with checks marked as not run. Older builds automatically use summary reports after failures or requests exceeding two minutes. Use `--history-mode light` to use this approach from the start.
+
+Invalid links, authentication failures, and unreachable APIs are handled before or during resolution. Unresolved applications/scans exit with code `2`.
+
+## Bulk options
 
 | Option | Default | Description |
 |---|---|---|
-| `--out-dir` | `./scan_health_output` | Root output folder |
-| `--output` | run folder | Main output file, used as given |
-| `--output-format` | `xlsx` | `xlsx`, `csv` or `json` |
+| `--out-dir` | `./scan_health_output` | Root output directory |
+| `--output` | Run folder | Explicit main output path |
+| `--output-format` | `xlsx` | `xlsx`, `csv`, or `json` |
 | `--region` | `commercial` | `commercial` or `eu` |
-| `--rate-budget` | `70` | Percent of each rate limit to use |
+| `--rate-budget` | `70` | Percentage of API limits to use |
 | `--parallel` | `8` | Worker threads |
-| `--max-retries` | `8` | Retries for 5xx |
-| `--retry-backoff` | `2.0` | Backoff factor for 5xx |
-| `--timeout` | `120` | HTTP timeout, seconds |
-| `--report-timeout` | `600` | Read timeout for `detailedreport` and other report APIs, seconds |
-| `--auth-retry-window` | `3600` | Seconds to retry a request through 401/403 |
-| `--max-apps` | `0` (all) | Limit app count |
-| `--app-name-filter` | | Regex on app names |
-| `--include-sandboxes` | off | Also check sandbox scans |
-| `--skip-no-scan` | off | Skip apps without a policy scan |
-| `--skip-checks` | | Check numbers to skip, e.g. `1,17,30` |
-| `--detail` | `csv` | Module/file rows: `csv`, `xlsx` or `none` |
-| `--no-dashboard` | off | Skip the dashboard sheets |
-| `--dashboard-output` | | Dashboard workbook for csv/json output |
-| `--previous-report` | | Prior xlsx for per-app trends |
-| `--snapshot-dir` | `<out-dir>/history/tenant` | Snapshot folder |
-| `--no-snapshot` | off | Do not save a snapshot |
-| `--keep-snapshots` | `0` (all) | Keep the newest N snapshots |
-| `--trend-window` | `12` | Snapshots used for tenant trends |
-| `--no-html` | off | Skip `tenant_report.html` |
-| `--checkpoint` | `<output>.ckpt.jsonl` | Checkpoint path |
-| `--restart` | off | Start a new run |
-| `--dry-run` | off | List and estimate, then exit |
-| `--log-level` | `INFO` | `DEBUG`, `INFO` or `WARNING` |
+| `--max-retries` | `8` | Maximum 5xx retries |
+| `--retry-backoff` | `2.0` | Retry backoff factor |
+| `--timeout` | `120` | HTTP timeout in seconds |
+| `--report-timeout` | `600` | Report API read timeout |
+| `--auth-retry-window` | `3600` | 401/403 retry window in seconds |
+| `--max-apps` | `0` | Maximum applications; 0 means all |
+| `--app-name-filter` | — | Regex filter for application names |
+| `--include-sandboxes` | Off | Include sandbox scans |
+| `--skip-no-scan` | Off | Skip apps without policy scans |
+| `--skip-checks` | — | Skip selected check numbers |
+| `--detail` | `csv` | Module/file details: `csv`, `xlsx`, or `none` |
+| `--no-dashboard` | Off | Skip dashboard sheets |
+| `--dashboard-output` | — | Separate dashboard workbook |
+| `--previous-report` | — | Previous workbook for app trends |
+| `--snapshot-dir` | `history/tenant` | Snapshot directory |
+| `--no-snapshot` | Off | Disable snapshots |
+| `--keep-snapshots` | `0` | Number of snapshots to retain; 0 means all |
+| `--trend-window` | `12` | Snapshots included in tenant trends |
+| `--no-html` | Off | Skip tenant HTML report |
+| `--checkpoint` | Output checkpoint | Checkpoint file path |
+| `--restart` | Off | Start a fresh run |
+| `--dry-run` | Off | List profiles and estimate runtime |
+| `--log-level` | `INFO` | `DEBUG`, `INFO`, or `WARNING` |
 
-App and scan options: `--app`, `--app-id`, `--app-guid`, `--sandbox`, `--scan`, `--history`, `--history-since`, `--history-mode`, `--formats`, `--report-dir`, `--hide-teams`. See `--help`.
+**Application and scan options:** `--app`, `--app-id`, `--app-guid`, `--sandbox`, `--scan`, `--history`, `--history-since`, `--history-mode`, `--formats`, `--report-dir`, and `--hide-teams`.
 
-Teams come from the application profile. Access teams named `Service Delivery - *` are not shown; `--hide-teams "Pattern*,Other"` hides more.
-
-## Outputs (bulk)
-
-- **Workbook:** Executive Dashboard, App Heatmap, Issue Heatmap, Scan Health Summary, Recommendations, Tenant Aggregation, Tenant Overview, and Trends with `--previous-report`. CSV writes one file per sheet; JSON writes one document.
-- **tenant_report.html:** scan health and findings side by side; a fix list filterable by team, business unit, check and priority, with CSV export; a heatmap and a group table with per-run trends; where to focus, changes and trends. A **Group by** switch (business unit or team) changes every grouped view; it starts on whichever most profiles use. A profile in several teams counts in each. Analysis time is compared per profile against its own earlier scans and by size band, never as one tenant-wide average. A "How results are classified" section states every rule the report uses. One page, no external resources; values are escaped and the only script is allowed by hash.
-- **Snapshots:** a small gzip record per run, used for tenant trends. Only runs with the same scope are compared.
-
-**Priority** (same rule in every report) comes from what the problem does to the results, as Veracode's scan_health describes each check. P1: code not scanned (high severity), sensitive files or a Git repository uploaded, or Very High flaws open. P2: other code not scanned, code you do not ship analysed, a likely misconfiguration, old results, policy not met. P3: slower scans only. **Effort**: Small (packaging), Medium (build change), Large (code or toolchain).
-
-Scan health and findings are separate: a healthy scan does not mean no vulnerabilities. Apps without a published scan are Unknown, not healthy. Only `accepted` mitigations close a flaw. A failed API retrieval marks the profile `Error`, never clean.
+Run `python scan_health.py --help` for details.
 
 ## Health checks
 
-| # | Check | Severity | Flags |
-|---|---|---|---|
-| 1 | ignoreJunkFiles | Medium | Unnecessary files uploaded |
-| 2 | thirdParty | Medium | Third-party libraries as entry points |
-| 3 | flawCount | Medium | Zero or over 2,500 flaws |
-| 4 | fatalErrors | High | Missing PDB, no Java binaries, nested JARs |
-| 5 | unscannableJava | High | Java modules with fatal errors |
-| 6 | detectUnwantedFiles | Medium | 7z, scripts, installers, pyc, ClickOnce and similar |
-| 7 | nestedArchives | High | Archives inside archives |
-| 8 | missingPrecompiled | High | ASP.NET views not precompiled |
-| 9 | missingSCA | Medium | No SCA results |
-| 10 | unselectedJS | Medium | JavaScript modules not selected |
-| 11 | unexpectedSource | High | Source code instead of binaries |
-| 12 | missingSupporting | Medium | Missing supporting files |
-| 13 | missingDebug | Medium | .NET modules without PDB |
-| 14 | unsupportedPlatform | High | Unsupported compiler or platform |
-| 15 | gradleWrapper | High | gradle-wrapper.jar selected |
-| 16 | sensitiveFiles | High | Keys, certificates, secrets, Office docs, notebooks |
-| 17 | repositories | Medium | Git repository uploaded |
-| 18 | nodeModules | Medium | node_modules uploaded |
-| 19 | testingArtefacts | High/Medium | Test frameworks or mocks |
-| 20 | tooManyFiles | Medium | Over 10,000 files |
-| 21 | excessMicrosoft | Medium | .NET Roslyn components |
-| 22 | looseClassFiles | Medium | Loose Java .class files |
-| 23 | goWorkspace | Medium | Go workspace files |
-| 24 | unselectedFirstParty | Medium | First-party modules not selected |
-| 25 | overScanning | Medium | Overlapping selected modules |
-| 26 | dependenciesSelected | Medium | Dependencies as entry points |
-| 27 | duplicateFiles | High/Medium | Duplicate file names |
-| 28 | minifiedJS | Medium | Minified JavaScript |
-| 29 | moduleCount | Medium | Over 500 modules or 100 selected |
-| 30 | regularScans | Medium | No scan in 30 days |
-| 31 | analysisSize | Medium | Over 500 MB analysed or 1 GB of modules |
+All 31 checks from the original Go implementation are included.
 
-## API calls
+| # | Check | Severity | What it detects |
+|---:|---|---|---|
+| 1 | `ignoreJunkFiles` | Medium | Unnecessary uploaded files |
+| 2 | `thirdParty` | Medium | Third-party libraries used as entry points |
+| 3 | `flawCount` | Medium | Zero or more than 2,500 flaws |
+| 4 | `fatalErrors` | High | Missing PDBs, Java binaries, nested JARs |
+| 5 | `unscannableJava` | High | Java modules with fatal errors |
+| 6 | `detectUnwantedFiles` | Medium | Archives, scripts, installers, `.pyc`, ClickOnce |
+| 7 | `nestedArchives` | High | Archives inside archives |
+| 8 | `missingPrecompiled` | High | ASP.NET views not precompiled |
+| 9 | `missingSCA` | Medium | Missing SCA results |
+| 10 | `unselectedJS` | Medium | Unselected JavaScript modules |
+| 11 | `unexpectedSource` | High | Source code uploaded instead of binaries |
+| 12 | `missingSupporting` | Medium | Missing supporting files |
+| 13 | `missingDebug` | Medium | .NET modules without PDBs |
+| 14 | `unsupportedPlatform` | High | Unsupported compiler or platform |
+| 15 | `gradleWrapper` | High | Selected `gradle-wrapper.jar` |
+| 16 | `sensitiveFiles` | High | Keys, certificates, secrets, Office files, notebooks |
+| 17 | `repositories` | Medium | Uploaded Git repositories |
+| 18 | `nodeModules` | Medium | Uploaded `node_modules` |
+| 19 | `testingArtefacts` | High/Medium | Test frameworks and mocks |
+| 20 | `tooManyFiles` | Medium | More than 10,000 files |
+| 21 | `excessMicrosoft` | Medium | .NET Roslyn components |
+| 22 | `looseClassFiles` | Medium | Loose Java `.class` files |
+| 23 | `goWorkspace` | Medium | Go workspace files |
+| 24 | `unselectedFirstParty` | Medium | Unselected first-party modules |
+| 25 | `overScanning` | Medium | Overlapping selected modules |
+| 26 | `dependenciesSelected` | Medium | Dependencies used as entry points |
+| 27 | `duplicateFiles` | High/Medium | Duplicate file names |
+| 28 | `minifiedJS` | Medium | Minified JavaScript |
+| 29 | `moduleCount` | Medium | More than 500 modules or 100 selected |
+| 30 | `regularScans` | Medium | No scan within 30 days |
+| 31 | `analysisSize` | Medium | More than 500 MB analysed or 1 GB of modules |
 
-REST `/appsec/v1/applications`; XML `getbuildinfo`, `detailedreport`, `getfilelist`, `getprescanresults`, plus `getbuildlist` (fallback) and `getsandboxlist` (sandboxes). About 4 calls per profile.
+## Classification
 
-## Differences from the Go tool
+Priority is based on the impact on scan results:
 
-Adds bulk mode, Excel/CSV/JSON, dashboard, trends, checkpoint and resume, per-endpoint pacing, and skippable checks. It picks the latest published build. Not ported: scan compare, self-update and region auto-detection (use `--region`).
+- **P1:** Code not scanned (high severity), sensitive files or Git repositories uploaded, or Very High flaws left open.
+- **P2:** Other unscanned code, unnecessary code analysed, likely misconfiguration, stale results, or unmet policy.
+- **P3:** Scan performance issues only.
 
-## Repository
+Effort estimates: **Small** (packaging), **Medium** (build changes), and **Large** (code or toolchain changes).
 
-```
-scan_health.py   entry point
-helpers/         report, analytics, rendering and layout modules
-tests/           pytest, offline fixtures
+Scan health and vulnerability findings are separate measurements. A healthy scan does not mean an application has no vulnerabilities.
+
+- Applications without published scans are classified as **Unknown**, not healthy.
+- Only `accepted` mitigations close a flaw.
+- Failed API retrievals are classified as **Error**, never clean.
+
+## API usage
+
+Uses:
+
+- REST: `/appsec/v1/applications`
+- XML: `getbuildinfo`, `detailedreport`, `getfilelist`, `getprescanresults`
+- Fallback: `getbuildlist`
+- Sandboxes: `getsandboxlist`
+
+Approximately four API calls are required per profile.
+
+## Differences from the original Go tool
+
+Additional Python implementation features:
+
+- Tenant-wide bulk analysis.
+- Excel, CSV, and JSON exports.
+- Dashboards and historical trends.
+- Checkpointing and resume support.
+- Per-endpoint rate limiting.
+- Selectively skippable checks.
+
+Not implemented: scan comparison, self-update, and automatic region detection. Set `--region` explicitly.
+
+## Exit codes
+
+| Code | Meaning |
+|---:|---|
+| `0` | Successful run |
+| `1` | Authentication or fatal API error |
+| `2` | Usage error or unresolved application/scan |
+| `3` | Report write failure |
+| `130` | Interrupted |
+
+Partial reports are written for exit codes `1` and `130`, where possible.
+
+## Repository structure
+
+```text
+scan_health.py   Entry point
+helpers/         Reporting, analytics, rendering, and layout
+tests/           Pytest tests and offline fixtures
 ```
 
 ## License
 
-MIT, as the original. No support or warranty.
+MIT, matching the original Go project. No support or warranty.
