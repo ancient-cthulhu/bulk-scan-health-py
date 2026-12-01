@@ -170,7 +170,6 @@ def _changes(r: AppReport, an: Analysis) -> str:
     def checks(ns: list[int]) -> str:
         return ", ".join(f"#{n} {e(lab.get(n, ''))}" for n in ns)
 
-    # (label, value, changed). Unknown values are shown, never counted as unchanged.
     rows: list[tuple[str, str, bool]] = [
         ("Checks now failing", checks(d.checks_new), bool(d.checks_new)),
         ("Checks now passing", checks(d.checks_resolved), bool(d.checks_resolved)),
@@ -652,8 +651,6 @@ def render_html(report: AppReport, analysis: Analysis) -> str:
             f"<script>{PDF_SCRIPT}</script></body></html>")
 
 
-# PDF pagination. About 55 lines of body text fit on an A4 page. Sections are grouped into chapters;
-# a chapter of half a page or more starts on a new page. A section that fits on a page is kept whole.
 PAGE_LINES = 55
 NEW_PAGE_LINES = 26
 

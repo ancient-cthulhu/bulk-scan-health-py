@@ -20,7 +20,7 @@ from . import app_report as ar
 
 log = logging.getLogger("scan_health.tenant_report")
 
-SNAPSHOT_SCHEMA = "1.2"      # 1.1 adds "checks", 1.2 per-app "teams"; readers accept any 1.x
+SNAPSHOT_SCHEMA = "1.2"
 TOOL_VERSION = "4.1"
 UNKNOWN_TENANT = "account-unknown"
 _NAME_RE = re.compile(r"^\d{8}T\d{6}Z(-\d+)?\.json\.gz$")
@@ -140,7 +140,6 @@ def build_snapshot(rows: list[dict[str, Any]], bundle: dict[str, Any],
                     "errors": sum(1 for r in rows if r.get("Scan Status") == "Error")})
     issue_rows = bundle.get("issue_rows", [])
     issue_counts = {str(row["Check #"]): row["Apps Affected"] for row in issue_rows}
-    # Capped: the text can quote file names.
     checks = {str(row["Check #"]): {"severity": str(row.get("Severity") or ""),
                                     "rec": str(row.get("Top Recommendation") or "")[:600]}
               for row in issue_rows}

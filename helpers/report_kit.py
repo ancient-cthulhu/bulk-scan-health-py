@@ -25,7 +25,6 @@ _GLYPH = {
                    'stroke-width="1.8" stroke-linejoin="round"/></svg>'),
 }
 
-# Failing these means part of the app may not have been analysed.
 _ACCURACY = set(ana.MISSED_CHECKS)
 _ACCURACY_MAJOR = set(ana.MISSED_MAJOR)
 _CHECK_LABELS = {n: label for n, (label, _) in sh.CHECK_CATALOG.items()}
@@ -266,12 +265,10 @@ def filter_link(text_html: str, target: str, flt: str, title: str = "") -> str:
     return f'<a href="#{e(target)}" data-filter="{e(flt)}"{t}>{text_html}</a>'
 
 
-# OKLab blend keeps mid-scale saturated; text colour picked per tile for contrast.
 _HM: dict[str, dict[str, Any]] = {"light": {"stops": ("#e6effc", "#3987e5", "#0b2a55"), "ink": "#141413", "inv": "#ffffff"},
        "dark": {"stops": ("#1a2b40", "#2f7ad8", "#c4dcfb"), "ink": "#efeee9", "inv": "#141413"}}
 
 
-# First step clears 2:1 against the page in both themes.
 HEAT_START = 0.3
 
 

@@ -115,8 +115,6 @@ CHECK_CATEGORIES: dict[int, str] = {
 class FlawSummary:
     total: int = 0; fixed: int = 0; pol_aff: int = 0
     mitigated: int = 0; open_pol: int = 0; open_nopol: int = 0
-    # Open flaws by severity: 5 Very High, 4 High, 3 Medium, 0-2 Low. sev_available False means
-    # unknown, not zero.
     open_vhigh: int = 0; open_high: int = 0
     open_med: int = 0; open_low: int = 0
     sev_available: bool = False
@@ -174,7 +172,6 @@ class ScanResult:
             "Total Issues": self.total_issues,
             "Issues": self.issues_text, "Recommendations": self.recs_text,
             "Review Modules URL": self.review_url, "Triage Flaws URL": self.triage_url,
-            # Last column, so existing columns keep their position.
             "Duration (s)": self.duration_seconds,
         }
 
@@ -353,7 +350,6 @@ def _fancy_match(filename: str, patterns: list[str]) -> bool:
     fn = filename.strip()
     for pat in patterns:
         p = pat
-        # FancyList (Go utils/fancy_list.go): ! case-sensitive, ^ contains, one * wildcard.
         case_sensitive = p.count("!") == 1
         if case_sensitive:
             p = p.replace("!", "")
@@ -382,7 +378,6 @@ def _fancy_match(filename: str, patterns: list[str]) -> bool:
     return False
 
 def _fancy_match_files(files: list[dict], patterns: list[str]) -> list[str]:
-    # dict: ordered, O(1) de-duplication on large uploads.
     found: dict[str, None] = {}
     for f in files:
         if f.get("is_ignored") or f.get("is_third_party"): continue
@@ -426,7 +421,6 @@ class Checkpoint:
                 try:
                     rec = json.loads(line)
                 except json.JSONDecodeError:
-                    # Truncated last line from a hard kill; that profile is re-collected.
                     bad += 1
                     continue
                 for k in self._KEYS:
@@ -459,7 +453,6 @@ class Checkpoint:
             try:
                 os.fsync(self._fh.fileno())
             except OSError as e:
-                # A checkpoint problem must never stop the run.
                 log.warning("Checkpoint fsync failed: %s", e)
             self.records_written += 1
 
@@ -542,7 +535,6 @@ class RateLimiter:
 
     LIMITS: dict[str, int] = {"report": 80, "xml": 250, "rest": 500}
 
-    # Flaw Report and Results XML APIs share the 80/min ceiling.
     REPORT_ENDPOINTS: frozenset[str] = frozenset({
         "detailedreport.do", "summaryreport.do", "generateflawreport.do",
         "downloadflawreport.do", "detailedreportpdf.do", "summaryreportpdf.do",
@@ -664,7 +656,6 @@ def parse_detailed_report(root: ET.Element) -> dict | None:
         fl.total += 1
         apc = f.get("affects_policy_compliance","false") == "true"
         is_fixed = f.get("remediation_status","") == "Fixed"
-        # Only an accepted mitigation closes a flaw; proposed and rejected stay open.
         is_miti = f.get("mitigation_status","none").strip().lower() == "accepted"
         if apc: fl.pol_aff += 1
         if is_fixed: fl.fixed += 1
@@ -696,7 +687,6 @@ def parse_detailed_report(root: ET.Element) -> dict | None:
         "scan_name": unescape(sa.get("version","")), "engine": sa.get("engine_version",""),
         "submitted": sa.get("submitted_date",""), "published": sa.get("published_date",""),
         "analysis_size": _si(sa.get("analysis_size_bytes","0")),
-        # Absent attributes are None, never 0.
         "va_score": _si_or_none(sa.get("score")),
         "va_rating": (sa.get("rating") or "").strip(),
         "policy_status": unescape(root.get("policy_compliance_status","") or ""),
@@ -749,7 +739,6 @@ class XMLAPIError(requests.HTTPError):
     """An XML API call that returned HTTP 200 with an <error> body."""
 
 
-# No published results yet: an absence, not a failure (as in Veracode's tool).
 NO_REPORT_AVAILABLE = "No report available."
 
 
@@ -777,8 +766,6 @@ class VeracodeClient:
         self._s.auth = RequestsAuthPluginVeracodeHMAC()
         self._s.headers["User-Agent"] = "veracode-scan-health-py/4.0"
 
-        # No urllib3 retries: they resend the same HMAC header (timestamp + nonce), which Veracode
-        # refuses as a replay (401). _send re-signs every retry.
         pool = max(16, pool_size)
         self._s.mount("https://", HTTPAdapter(max_retries=Retry(0, read=False, redirect=0),
                                               pool_connections=pool, pool_maxsize=pool))
@@ -830,7 +817,6 @@ class VeracodeClient:
                 r = self._s.request(method, url, params=params, json=json_body, timeout=timeout)
             except requests.RequestException as e:
                 net_attempt += 1
-                # A report past the read timeout will likely time out again: retry once.
                 limit = 1 if (bucket == "report" and isinstance(e, requests.ReadTimeout)) else retries
                 if net_attempt > limit:
                     raise
@@ -869,7 +855,6 @@ class VeracodeClient:
                 wait = self._auth_wait(auth_attempt)
                 body = (r.text or "")[:200]
                 if not self.first_call_done:
-                    # Nothing has succeeded yet: credentials are likely wrong, so fail fast.
                     if auth_attempt >= 3:
                         raise AuthError(
                             f"HTTP {r.status_code} from {r.url} on the first API calls of "
@@ -971,14 +956,10 @@ class VeracodeClient:
             return None
         return parse_build_info(root, bid)
 
-    # strict=True raises on retrieval failure so it is never read as empty; "No report available."
-    # stays None.
     def get_detailed_report(self, bid: str, strict: bool = False,
                             published: bool = False) -> dict | None:
         try: root = self._xml("detailedreport.do", {"build_id": bid})
         except XMLAPIError as e:
-            # For a build known to be published, "No report available." means Veracode could not
-            # generate the report (seen after about 5 minutes on very large applications).
             if strict and published and str(e) == NO_REPORT_AVAILABLE:
                 raise XMLAPIError("No report available. The build is published, so Veracode could "
                                   "not generate the detailed report (very large application?)") from e
@@ -1391,7 +1372,6 @@ def check_31_analysis_size(files: list[dict], modules: list[dict], _f: FlawSumma
     issues: list[Issue] = []; recs: list[str] = []
     asz = scan_meta.get("analysis_size", 0)
     if asz > MAX_ANALYSIS_SIZE:
-        # Thresholds are decimal, so report decimal MB.
         issues.append(_chk("medium", f"Analysis size ({asz/1_000_000:.0f} MB) exceeds {MAX_ANALYSIS_SIZE//1_000_000} MB threshold."))
         recs.append("Review packaging to exclude unnecessary files and third-party libraries.")
     total_mod_size = sum(_parse_module_size(m.get("size","")) for m in modules)
@@ -1472,7 +1452,6 @@ def run_checks(files: list[dict], modules: list[dict], flaws: FlawSummary,
             log.warning("Check #%d (%s) failed: %s", num, name, e)
             if observer is not None:
                 observer.after(num, name, [], [], e)
-        # Outside the try: an observer bug must not look like a failing check.
         else:
             if observer is not None:
                 observer.after(num, name, iss, rcs, None)
@@ -1495,7 +1474,6 @@ def _find_latest_published_build(client: VeracodeClient, aid: int,
             return {"id": latest["build_id"], "ver": latest.get("version", "")}
         return None
 
-    # getbuildlist order is undocumented: sort by numeric build_id, as Veracode's tool does.
     builds = sorted(builds, key=lambda b: int(b["id"]) if str(b.get("id") or "").isdigit() else -1)
     newest_id = (latest or {}).get("build_id")
     walked = 0
@@ -1510,7 +1488,6 @@ def _find_latest_published_build(client: VeracodeClient, aid: int,
         bi = client.get_build_info(aid, b["id"], sbx)
         if bi and bi.get("published"):
             return {**b, "published": True}
-    # Nothing published: newest build, so prescan diagnostics still run.
     return builds[-1]
 
 
@@ -1549,8 +1526,6 @@ def _process_build(client: VeracodeClient, app: dict, build: dict,
         return sr, [], [], [], [], None
 
     bid = build["id"]
-    # A published build always has files and prescan results: a failure here is Error, not a clean
-    # scan.
     dr = client.get_detailed_report(bid, strict=True, published=bool(build.get("published")))
     files = client.get_files(legacy_id, bid, strict=dr is not None)
     prescan = client.get_prescan(legacy_id, bid, strict=dr is not None)
@@ -1571,7 +1546,6 @@ def _process_build(client: VeracodeClient, app: dict, build: dict,
     rev_url, tri_url = platform_urls(client.base, dr, bid)
 
     scan_meta = {"review_url": rev_url, "triage_url": tri_url, "analysis_size": dr.get("analysis_size",0)}
-    # Check 30 uses the scan's published date; sandbox scans are not policy cadence.
     recency_date = dr.get("published", "") if not sandbox_name else ""
     issues, recs, check_recs = run_checks(files, modules, fl, scan_meta,
                               dr.get("sca_on",False), dr.get("sca_comps",[]),
@@ -1591,7 +1565,6 @@ def _process_build(client: VeracodeClient, app: dict, build: dict,
 
     trend: TrendRow | None = None
     trend_label = ""
-    # Match the previous report by app id first so renames keep their trend.
     sbx_key = sandbox_name or dr.get("sandbox_name","")
     prev = None
     if prev_data:
@@ -1724,7 +1697,6 @@ def _process_app(client: VeracodeClient, app: dict, skip_no: bool, inc_sb: bool,
             except AuthError:
                 raise
             except Exception as e:
-                # A failed sandbox is recorded as Error without discarding the policy result.
                 log.warning("    [!] %s [%s]: %s: %s", app["name"], sb["name"], type(e).__name__, e)
                 rs.append(_error_result(app, lid, f"{type(e).__name__}: {e}", sb["name"]))
                 continue
@@ -1986,7 +1958,6 @@ def write_csv(health: list[dict], mods: list[dict], files: list[dict],
                        ("recommendations",recs),("trends",trends),("aggregation",agg)]:
         if not rows: continue
         p = parent / f"{stem}_{name}.csv"
-        # Union of keys, so rows carried from an older report cannot raise.
         fields: list[str] = []
         for rd in rows:
             for k in rd:
@@ -2035,7 +2006,6 @@ DASHBOARD_CONFIG: dict[str, Any] = {
     "flaws": {
         "findings_model": "auto",
 
-        # Absolute severity floor, never normalised by size: one critical is one critical.
         "very_high_orange": 1,
         "very_high_red": 3,
         "high_orange": 1,
@@ -2046,8 +2016,6 @@ DASHBOARD_CONFIG: dict[str, Any] = {
 
         "severity_weights": {"very_high": 10.0, "high": 5.0, "medium": 1.0, "low": 0.1},
 
-        # Not raw module count: it counts dependencies and would let check 29 failures dilute
-        # density.
         "density_basis": "analysis_mb",
         "min_basis": 1.0,
 
@@ -2055,8 +2023,6 @@ DASHBOARD_CONFIG: dict[str, Any] = {
         "density_red": 8.0,
     },
 
-    # Unavailable components leave numerator and denominator, so missing data never reads as
-    # healthy.
     "attention_score": {
         "scan_health_weight": 30,
         "scan_age_weight": 20,
@@ -2064,8 +2030,6 @@ DASHBOARD_CONFIG: dict[str, Any] = {
         "high_severity_issue_weight": 15,
         "trend_weight": 10,
         "data_quality_weight": 10,
-        # Caps never-scanned profiles so they do not crowd measured high-risk apps out of the Top
-        # 10.
         "never_scanned_cap": 70,
     },
 
@@ -2222,7 +2186,6 @@ class ApplicationHealth:
     scan_age_days: int | None = None
     scan_age_bucket: str = "Never scanned"
 
-    # None means not available, which is not zero.
     critical_flaws: int | None = None
     high_flaws: int | None = None
     medium_flaws: int | None = None
@@ -2388,7 +2351,6 @@ def _flaw_risk(app: ApplicationHealth, cfg: dict) -> str:
         return floor if floor != "GREEN" else "GRAY"
 
     if app.flaw_density is None:
-        # Cannot normalise: unknown, not fine; a severity signal already in hand is kept.
         app.findings_basis = _join_basis(app.findings_basis, "Size unknown; volume not normalized")
         if floor != "GREEN":
             return floor
@@ -2448,7 +2410,6 @@ def build_application_health(
             prev_by_id[(aid, sbx)] = row
         prev_by_name[(str(row.get("App Name") or ""), sbx)] = row
 
-    # AggIssue has no app_id, so name is the only join key.
     issues_by_app: dict[tuple[str, str], list[dict]] = {}
     for rec in issue_records:
         k = (str(rec.get("app_name", "")), str(rec.get("sandbox", "") or ""))
@@ -2472,14 +2433,12 @@ def build_application_health(
         ever_scanned = bool(published) and scan_status not in ("No Scan", "No Results")
 
         raw_health = str(row.get("Health", "") or "")
-        # The scanner marks never-scanned as Poor; for the dashboard that is unknown.
         health = raw_health if ever_scanned else "Unknown"
 
         sev_flag = str(row.get("Flaw Severity Data", "") or "")
         sev_available = ever_scanned and sev_flag == "Available"
 
         sca_count = _i(row.get("SCA Components"))
-        # SCA presence comes from check 9; zero vulnerable components is a good outcome.
         app_issue_recs = issues_by_app.get((name, sbx), [])
         failed_nums = sorted({_i(r.get("check_num")) for r in app_issue_recs})
         if not ever_scanned:
@@ -2660,7 +2619,6 @@ def compute_attention_score(app: ApplicationHealth,
         if hi:
             frac = max(frac, _clamp(0.4 + 0.4 * (hi / max(t["high_red"], 1))))
             bits.append(f"{hi} open high flaw(s)")
-        # Prefer Veracode's score: already severity-weighted and size-adjusted.
         if app.veracode_score is not None:
             if app.veracode_score < t["score_green"]:
                 frac = max(frac, _clamp((t["score_green"] - app.veracode_score)
@@ -3657,7 +3615,6 @@ def _plan_note(n_apps: int, sandboxes: bool, budget: float) -> str:
             f"{n_apps:,} profiles")
 
 
-# Accepted with a warning so scheduled jobs do not break on upgrade.
 _RETIRED_FLAGS = {
     "--request-delay": "replaced by --rate-budget, which paces each endpoint "
                        "class against its own published limit",
@@ -3702,7 +3659,6 @@ def main() -> None:
                         "<out-dir>/tenant/<region>/<timestamp>/; rerunning the same command "
                         "resumes the newest unfinished run")
     p.add_argument("--output-format", choices=["xlsx","csv","json"], default="xlsx")
-    # None so an explicit --region can be told apart; a --scan link carries its own region.
     p.add_argument("--region", choices=["commercial","eu"], default=None,
                    help="Veracode region (default commercial)")
 
@@ -3830,7 +3786,6 @@ def main() -> None:
     sa.add_argument("--baseline-window", type=int, default=10, metavar="N",
                     help="Published builds used for the duration baseline (default 10)")
 
-    # Legacy Windows code pages must not crash on an app name they cannot encode.
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(errors="backslashreplace")
@@ -3883,7 +3838,6 @@ def main() -> None:
             p.error("--skip-checks must be comma-separated integers")
         log.info("[*] Skipping checks: %s", sorted(skip_checks))
 
-    # Lazy import: app_report imports this module, and run as a script this file is __main__.
     if (args.app is not None or args.app_id is not None or args.app_guid is not None
             or args.scan is not None):
         if args.app_name_filter:
@@ -3981,7 +3935,6 @@ def main() -> None:
             from helpers import output_layout
             output_layout.mark_run(Path(args.output), "complete" if complete else "partial")
 
-        # After the reports, so a snapshot can never affect them.
         if not args.dry_run:
             try:
                 from helpers import tenant_analytics
@@ -4073,14 +4026,12 @@ def main() -> None:
                 mod_rows = [m.to_row() for m in mr]
                 file_rows = [f.to_row() for f in fr]
                 if args.detail == "csv":
-                    # Before the checkpoint record, so a crash leaves only rows that are replayed.
                     detail.write("modules", mod_rows)
                     detail.write("files", file_rows)
                 elif args.detail == "xlsx":
                     with lock:
                         buffered_mods.extend(mod_rows)
                         buffered_files.extend(file_rows)
-                # Record the key even when nothing came back, so resume does not re-fetch it.
                 keys = [(s.app_name, s.sandbox) for s in sr] or [(app["name"], "")]
                 ckpt.record(keys,
                             health=[s.to_row() for s in sr],

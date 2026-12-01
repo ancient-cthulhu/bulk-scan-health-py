@@ -39,15 +39,12 @@ EXIT_RESOLVE = 2
 EXIT_WRITE = 3
 EXIT_INTERRUPT = 130
 
-# A detailed report slower than this (or failing) switches older builds to the summary report.
 SLOW_REPORT_SECONDS = 120.0
 
 APP_REPORT_CONFIG: dict[str, Any] = {
     "history_hard_cap": 50,
     "max_unpublished_walk": 10,
-    # Reports carry mitigation state, which changes after publication.
     "report_cache_ttl_hours": 24,
-    # Access-scoping teams, not owners; --hide-teams adds more patterns.
     "hidden_teams": ("Service Delivery - *",),
 }
 
@@ -395,15 +392,12 @@ class ResponseCache:
                 break
             p = p.parent
         for d in reversed(missing):
-            # Windows: plain mkdir. Python 3.13 (and CVE-2024-4030 backports) turn mode=0o700 into a
-            # protected owner-only ACL, which other tools and sync clients may not be able to read.
             if os.name == "nt":
                 with contextlib.suppress(FileExistsError):
                     d.mkdir()
                 continue
             with contextlib.suppress(FileExistsError):
                 d.mkdir(mode=0o700)
-            # mkdir's mode is filtered by the umask; set it explicitly.
             with contextlib.suppress(OSError):
                 os.chmod(d, 0o700)
 
@@ -447,7 +441,6 @@ class ResponseCache:
             return
         try:
             self._ensure_dir(p.parent)
-            # mkstemp is 0600 on POSIX; os.fchmod is missing on Windows before 3.13.
             fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=".tmp_", suffix=".gz")
             try:
                 with os.fdopen(fd, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
@@ -522,11 +515,8 @@ class Fetcher:
         self.region = region
         self.calls: dict[str, int] = {"report": 0, "xml": 0, "rest": 0}
         self.errors: list[str] = []
-        # While resolving, 401/403 stops at once; afterwards the auth window covers credential
-        # rotation.
         self.fail_fast = False
         self.last_seconds = 0.0
-        # Set once a detailed report is slow or fails: older builds then use the summary report.
         self.slow_reports = False
 
     def xml(self, endpoint: str, params: dict[str, Any], *, app_id: str,
@@ -574,7 +564,6 @@ class Fetcher:
             root = sh.parse_xml_bytes(r.content)
         except ET.ParseError as e:
             return self._fail(endpoint, f"unparseable XML: {e}")
-        # XML APIs report errors as HTTP 200 with an <error> body; never read as empty.
         if root.tag == "error":
             return self._fail(endpoint, f"API error: {(root.text or '').strip()[:200]}")
         if cpath is not None and cache_policy in ("immutable", "ttl", "refresh"):
@@ -868,7 +857,6 @@ def enumerate_builds(fetcher: Fetcher, app: AppInfo, sandbox_id: str | None,
         info_params: dict[str, Any] = {"app_id": app.legacy_id, "build_id": bid}
         if sandbox_id:
             info_params["sandbox_id"] = sandbox_id
-        # Cached only once published, so reading without expiry is safe.
         ir = fetcher.xml("getbuildinfo.do", info_params, app_id=str(app.legacy_id),
                          build_id=bid, cache_policy="read_only")
         if not ir.ok or ir.root is None:
@@ -1099,7 +1087,6 @@ def run_build_checks(files: list[dict[str, Any]], merged: list[dict[str, Any]],
     return out, issues
 
 
-# Pages Veracode's scan_health accepts; all use Page:account:app:build:...
 SCAN_PAGES: tuple[str, ...] = (
     "ReviewResultsStaticFlaws", "ReviewResultsAllFlaws", "AnalyzeAppModuleList",
     "StaticOverview", "AnalyzeAppSourceFiles", "ViewReportsResultSummary",
@@ -1121,7 +1108,6 @@ class ScanTarget:
     sandbox_id: str | None = None
 
 
-# #SandboxView:<account>:<app>:<sandbox>; field 3 is a sandbox id, not a build.
 SANDBOX_PAGE = "SandboxView"
 
 
@@ -1324,7 +1310,6 @@ def resolve_scan(fetcher: Fetcher, t: ScanTarget) -> ScanResolution:
     walked: Enumeration | None = None
     context: dict[str, Any]
     if t.sandbox_id and t.app_id:
-        # A sandbox link names no scan: use its latest published one.
         sandbox = resolve_sandbox_by_id(fetcher, t.app_id, t.sandbox_id)
         walked = enumerate_builds(fetcher, AppInfo(guid="", legacy_id=t.app_id, name=""),
                                   t.sandbox_id, 1, None)
@@ -1480,9 +1465,6 @@ def collect_snapshot(fetcher: Fetcher, app: AppInfo, ref: BuildRef, *,
         if report_ep == "detailedreport.do" and not rep.from_cache and (
                 fetcher.last_seconds > SLOW_REPORT_SECONDS or not rep.ok):
             fetcher.slow_reports = True
-    # A detailed report Veracode cannot produce (5xx, dropped connection, or "No report available."
-    # for a build that is published, seen after about 5 minutes on very large applications): the
-    # summary report has no per-flaw list but still gives size, timing, policy and flaw counts.
     if report_ep == "detailedreport.do" and not rep.ok:
         why = rep.error
         if sh.NO_REPORT_AVAILABLE in why:
@@ -1582,7 +1564,6 @@ def collect_snapshot(fetcher: Fetcher, app: AppInfo, ref: BuildRef, *,
     if sandbox_name:
         recency = ""
         na[30] = "Sandbox scans are excluded from scan recency (as in bulk mode)"
-    # Check 30 only makes sense on the latest build; on older ones it always fires.
     elif not (is_latest if recency_applicable is None else recency_applicable):
         recency = ""
         na[30] = "Scan recency is only meaningful for the latest build"
@@ -1738,7 +1719,6 @@ def write_atomic(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
-        # Reports are shared: normal permissions, not mkstemp's 0600.
         with contextlib.suppress(OSError):
             os.chmod(tmp, 0o666 & ~_current_umask())
         os.replace(tmp, path)
@@ -2090,7 +2070,6 @@ def run(args: argparse.Namespace, skip_checks: set[int] | None = None) -> int:
                 recency_applicable=(None if resolved is None or i > 0
                                     else resolved.is_latest_build is True),
                 prefetched_report=resolved.report if resolved is not None and i == 0 else None)
-            # Older builds only need summaries; dropping file lists bounds memory.
             if i >= 2:
                 snap.detail = None
             report.builds.append(snap)
@@ -2111,7 +2090,6 @@ def run(args: argparse.Namespace, skip_checks: set[int] | None = None) -> int:
                                  if scan is None or len(en.published) > 1
                                  else ("Single scan" if report.builds else "No published builds"))
 
-        # Only the latest build with a GUID: a linked older build would corrupt the series.
         rec = history_record(report)
         if resolved is not None and (resolved.is_latest_build is not True or not app.guid):
             rec = None

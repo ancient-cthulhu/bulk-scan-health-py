@@ -18,7 +18,6 @@ DEFAULT_OUT_DIR = "scan_health_output"
 LEGACY_CACHE_DIR = "scan_health_cache"
 RUN_FILE = "run.json"
 STAMP = "%Y-%m-%d_%H%M%S"
-# Older partial runs are not resumed, so last week's data never mixes into this week's.
 RESUME_MAX_AGE = timedelta(hours=72)
 _RUN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}(-\d+)?$")
 _EXT = {"xlsx": "xlsx", "csv": "csv", "json": "json"}

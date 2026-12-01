@@ -756,7 +756,6 @@ def _fix_data(rep: ta.TenantReport, index: dict[str, int]) -> dict[str, Any]:
             found.append(fd)
         rows.append([ai, f["check"], f["severity"], f["priority"], found_ix[fd], rec_ix[r], f["change"]])
     checks = {str(n): [lab, ana.check_effort(n)] for n, (lab, _) in sh.CHECK_CATALOG.items()}
-    # Shared budget keeps very large tenants usable; the workbook has the full text.
     total = sum(len(x) for x in found)
     if total > FOUND_BUDGET:
         cap = max(60, FOUND_BUDGET // max(len(found), 1))

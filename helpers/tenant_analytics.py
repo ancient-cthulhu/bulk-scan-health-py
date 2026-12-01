@@ -19,15 +19,12 @@ TENANT_CONFIG: dict[str, Any] = {
                          (7200, "1-2 h"), (14400, "2-4 h"), (None, "Over 4 h")],
     "score_buckets": [(59, "0-59"), (79, "60-79"), (100, "80-100")],
     "size_bands": [(50, "Under 50 MiB"), (200, "50-200 MiB"), (500, "200-500 MiB"), (None, "Over 500 MiB")],
-    # A profile is "slower than its own history" when its latest analysis time is at least this
-    # ratio and this many seconds above the median of its earlier distinct scans.
     "perf_min_history": 2, "perf_history_max": 5, "perf_slower_ratio": 1.5, "perf_min_extra": 600,
     "top_movement": 25,
     "top_list": 20,
     "top_checks": 5,
     "check_app_list": 50,
     "check_severity_weight": {"HIGH": 3, "MEDIUM": 1, "LOW": 0},
-    # This tool's defaults, not Veracode guidance.
     "verdict": {
         "poor_share_green": 10.0, "poor_share_yellow": 25.0,
         "vh_share_yellow": 5.0, "vh_share_orange": 15.0,
@@ -434,7 +431,6 @@ def coverage(snap: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         return {"count": len(hit), "apps": [_app_ref(a, status=a.get("status")) for a in hit[:n]]}
 
     return {
-        # Same definition as the workbook, which also counts failed retrievals.
         "never_scanned": lst(lambda a: not a.get("ever_scanned", bool(a.get("published")))),
         "errors": lst(lambda a: a.get("status") == "Error"),
         "severity_unavailable": lst(lambda a: a.get("published") and not a.get("sev_available")),

@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from .app_report import AppReport, BuildRef, BuildSnapshot
 
 ANALYTICS_CONFIG: dict[str, Any] = {
-    # Regression: above median + k * 1.4826 * MAD and above ratio * median.
     "regression_mad_k": 3.0,
     "regression_ratio": 1.5,
     "min_baseline_points": 4,
@@ -672,7 +671,6 @@ def verdicts(report: AppReport, dur: DurationStats, cad: CadenceStats,
                                f"; usually every {cad.median_interval_days:g} days"
                                if cad.median_interval_days is not None else "")))
     if dur.status == "Regression" and not dur.has_size_or_module_driver:
-        # Nothing in the upload grew: likely engine or platform load, which the team cannot change.
         out.append(Verdict("Duration trend", "YELLOW", "Slower",
                            dur.reason + "; nothing in the upload explains it", label="Scan time"))
     else:
@@ -682,9 +680,6 @@ def verdicts(report: AppReport, dur: DurationStats, cad: CadenceStats,
     return out
 
 
-# (effort, impact). Impact follows the issue text of Veracode's scan_health for each check:
-# missed = some code is not analysed, noise = code you do not ship is analysed or results vary,
-# config = a sign of a misconfigured scan, exposure = sensitive files sent, stale, time = slower only.
 _CHECK_META: dict[int, tuple[str, str]] = {
     1: ("S", "time"), 2: ("S", "noise"), 3: ("M", "config"), 4: ("M", "missed"), 5: ("M", "missed"),
     6: ("S", "time"), 7: ("S", "missed"), 8: ("M", "missed"), 9: ("M", "missed"), 10: ("S", "missed"),
@@ -694,7 +689,6 @@ _CHECK_META: dict[int, tuple[str, str]] = {
     26: ("S", "noise"), 27: ("S", "noise"), 28: ("S", "missed"), 29: ("L", "time"), 30: ("S", "stale"),
     31: ("M", "time"),
 }
-# The category vocabulary report.json has always used, so readers keep working.
 IMPACT_CATEGORY = {
     "missed": "Results accuracy", "noise": "Results accuracy", "config": "Results accuracy",
     "exposure": "Security exposure", "stale": "Process/cadence", "time": "Scan performance",
@@ -703,7 +697,6 @@ IMPACT_LABEL = {
     "missed": "Code not scanned", "noise": "Unshipped code analysed", "config": "Likely misconfigured",
     "exposure": "Sensitive files uploaded", "stale": "Results out of date", "time": "Slower scans",
 }
-# What goes wrong, per check, in the words of the original tool's issue text.
 _CHECK_REASON: dict[int, str] = {
     1: "Unneeded files add upload and scan time.",
     2: "Third-party code is analysed as your own.",
@@ -737,7 +730,6 @@ _CHECK_REASON: dict[int, str] = {
     30: "Results are old: code and engine changes since then are not reflected.",
     31: "A very large upload or analysis slows the scan.",
 }
-# One priority rule for both reports: what the problem does to the results, then severity.
 PRIORITY_MEANING = {
     "P1": "Fix first: code not scanned, secrets uploaded, or Very High flaws open",
     "P2": "Fix soon: results incomplete, noisy or old, or policy not met",
@@ -770,7 +762,6 @@ def check_priority(check: int, severity: str) -> tuple[str, str]:
     return "P2", reason
 
 
-# Checks that mean part of the application was not analysed; the high-severity ones put findings at risk.
 MISSED_CHECKS = frozenset(n for n, (_, imp) in _CHECK_META.items() if imp == "missed")
 MISSED_MAJOR = frozenset(n for n in MISSED_CHECKS if sh.CHECK_CATALOG[n][1] == "high")
 

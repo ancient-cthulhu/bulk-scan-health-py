@@ -83,7 +83,6 @@ STATUS_LEVEL = {"Pass": "GREEN", "Fail": "RED", "Error": "ORANGE", "N/A": "GRAY"
                 "Skipped": "GRAY", "Unavailable": "GRAY", "Not run": "GRAY", "Unknown": "GRAY"}
 
 
-# Drawn at display size so text renders about 1:1.
 FULL, HALF = (1040, 260), (500, 230)
 ML, MR, MT, MB = 52, 16, 34, 34
 
@@ -260,7 +259,6 @@ def timeline(attempts: list[dict[str, Any]], longest_gap: tuple[str, str] | None
     dated.sort(key=lambda t: t[0])
     t0, t1 = dated[0][0], dated[-1][0]
     first, last = t0, t1
-    # Under a day of history: centre the dots on a one-day axis.
     if (t1 - t0).total_seconds() < 86400.0:
         mid = t0 + (t1 - t0) / 2
         t0, t1 = mid - timedelta(hours=12), mid + timedelta(hours=12)
@@ -275,7 +273,6 @@ def timeline(attempts: list[dict[str, Any]], longest_gap: tuple[str, str] | None
            f'<line class="base" x1="{ML}" x2="{w - ML}" y1="44" y2="44"/>']
     gx = None
     if longest_gap:
-        # Gap ends are calendar dates (midnight): clamp them to the axis.
         g0, g1 = (min(max(datetime.fromisoformat(g + "T00:00:00+00:00"), first), last)
                   for g in longest_gap)
         if x(g1) - x(g0) >= 4:
@@ -479,10 +476,6 @@ def mix_bar(parts: list[tuple[str, int, str]]) -> str:
     return f'<span class="mix" role="img" aria-label="{e(txt)}" title="{e(txt)}">{segs}</span>'
 
 
-# Browser print dialog: exact PDF, no library or network. Hidden until the script runs.
-# One inline script, allowed by hash. Printing opens collapsed sections and closes them after (any
-# print, not only the button). Each table[data-copy] gets a Copy button: HTML for Word, email and
-# Sheets, tab-separated text for Excel and plain editors. A cell's data-v replaces its visible text.
 PDF_SCRIPT = (
     '(function () { var opened = []; '
     'window.addEventListener("beforeprint", function () { '
